@@ -1,4 +1,4 @@
-import { Parser } from "../lib/binary_parser.ts";
+import { Parser } from "binary-parser-codec";
 
 const ipHeader = new Parser()
   .endianness("big")
