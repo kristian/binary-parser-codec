@@ -1,7 +1,8 @@
 {
-  "name": "binary-parser",
-  "version": "3.0.0",
-  "description": "Blazing-fast binary parser builder",
+  "name": "binary-parser-codec",
+  "version": "1.0.0",
+  "parserVersion": "3.0.0",
+  "description": "Declarative binary parsing and serialization from a shared binary-parser schema",
   "type": "module",
   "main": "dist/binary_parser.js",
   "types": "dist/binary_parser.d.ts",
@@ -30,11 +31,16 @@
   },
   "files": [
     "dist",
-    "lib"
+    "lib",
+    "CHANGELOG.md"
   ],
   "keywords": [
     "binary",
     "parser",
+    "codec",
+    "serializer",
+    "encode",
+    "pack",
     "decode",
     "unpack",
     "struct",
@@ -49,10 +55,19 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "http://github.com/keichi/binary-parser.git"
+    "url": "git+https://github.com/kristian/binary-parser-codec.git"
   },
-  "bugs": "http://github.com/keichi/binary-parser/issues",
+  "bugs": {
+    "url": "https://github.com/kristian/binary-parser-codec/issues"
+  },
   "engines": {
     "node": ">=22.12"
-  }
+  },
+  "homepage": "https://github.com/kristian/binary-parser-codec#readme",
+  "contributors": [
+    {
+      "name": "Kristian Kraljic",
+      "url": "https://github.com/kristian"
+    }
+  ]
 }
