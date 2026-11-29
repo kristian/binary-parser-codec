@@ -144,6 +144,11 @@ interface ParserOptions {
   tag?: string | ((item: any) => number);
   offset?: number | string | ((item: any) => number);
   wrapper?: (buffer: Buffer) => Buffer;
+  unwrapper?: (
+    this: any,
+    bytes: Uint8Array,
+    context: SerializationContext,
+  ) => Uint8Array;
   skip?: boolean;
 }
 
@@ -1140,8 +1145,11 @@ export class Parser {
 
   private serializerContext() {
     const ctx = new Context("imports", this.useContextVariables);
-    ctx.code = new Serializer(PRIMITIVE_SIZES, sanitizeReference, (value) =>
-      ctx.addImport(value),
+    ctx.code = new Serializer(
+      aliasRegistry,
+      PRIMITIVE_SIZES,
+      sanitizeReference,
+      (value) => ctx.addImport(value),
     ).generate(this);
     return ctx;
   }
