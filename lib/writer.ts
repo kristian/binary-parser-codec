@@ -203,6 +203,32 @@ export class Writer implements SerializationContext {
   }
 }
 
+export function setField(obj: object, key: PropertyKey, value: unknown) {
+  Object.defineProperty(obj, key, {
+    value,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+}
+
+// A callback may retain its working record. Expose a copy without context
+// variables to later fields, as the reader does after finishing a child.
+export function completed(value: unknown) {
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    ArrayBuffer.isView(value)
+  )
+    return value;
+  const properties = Object.getOwnPropertyDescriptors(value);
+  delete properties.$root;
+  delete properties.$parent;
+  delete properties.$index;
+  return Object.create(Object.getPrototypeOf(value), properties);
+}
+
 export function scope(
   value: unknown,
   acceptsValue: boolean,
@@ -228,28 +254,22 @@ export function scope(
     throw new TypeError("Expected an object for a parser");
   // Copy descriptors so constructing a callback scope doesn't invoke getters.
   // Generated writes can replace frozen fields without touching the source.
-  const properties = Object.getOwnPropertyDescriptors(value);
-  for (const key of Reflect.ownKeys(properties)) {
-    const descriptor = Reflect.get(properties, key) as PropertyDescriptor;
+  const result = Object.create(Object.getPrototypeOf(value));
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor) continue;
     descriptor.configurable = true;
     if ("value" in descriptor) descriptor.writable = true;
     else {
       descriptor.get = descriptor.get?.bind(value);
       delete descriptor.set;
     }
+    Object.defineProperty(result, key, descriptor);
   }
   if (parent !== undefined) {
-    properties.$parent = {
-      value: parent,
-      writable: true,
-      configurable: true,
-      enumerable: true,
-    };
-    properties.$root = { ...properties.$parent, value: root };
-    if (index !== undefined)
-      properties.$index = { ...properties.$parent, value: index };
+    setField(result, "$parent", parent);
+    setField(result, "$root", root ?? result);
+    if (index !== undefined) setField(result, "$index", index);
   }
-  const result = Object.create(Object.getPrototypeOf(value), properties);
-  if (parent !== undefined && root === undefined) result.$root = result;
   return result;
 }

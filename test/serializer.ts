@@ -3,6 +3,28 @@ import { Parser } from "../lib/binary_parser";
 const bytes = (...values: number[]) => Uint8Array.from(values);
 
 describe("Generated serializer", () => {
+  it("recompiles a reused child schema independently in each direction", () => {
+    const child = new Parser().uint8("first");
+    const record = new Parser().nest("left", { type: child }).nest("right", {
+      type: child,
+    });
+    const input = { left: { first: 1, last: 2 }, right: { first: 3, last: 4 } };
+    const oldBytes = bytes(1, 3);
+    const newBytes = bytes(1, 2, 3, 4);
+    const originalReader = record.parse(oldBytes);
+    expect(record.serialize(input)).toEqual(oldBytes);
+
+    child.uint8("last");
+    record.getSerializerCode();
+    expect(record.serialize(input)).toEqual(oldBytes);
+    record.compileSerializer();
+    expect(record.serialize(input)).toEqual(newBytes);
+    expect(record.parse(oldBytes)).toEqual(originalReader);
+    record.compile();
+    expect(record.parse(newBytes)).toEqual(input);
+    expect(child.serialize(input.right)).toEqual(bytes(3, 4));
+  });
+
   it("caches each direction independently and preserves closure and this", () => {
     for (const parseFirst of [true, false]) {
       let calls = 0;
@@ -190,6 +212,10 @@ describe("Generated serializer", () => {
     expect(() => p.serialize({ a: 2, b: 3 })).toThrow(/Conflicting/);
     expect(() => p.serialize({ a: 2, here: 0 })).toThrow(/offset/);
     expect(() => new Parser().skip(3).serialize({})).toThrow(/Missing/);
+    const skipped = new Parser().bit4("n").skipBits(4).seek(-1).bit4("alias");
+    expect(() => skipped.serialize(skipped.parse(bytes(0xab)))).toThrow(
+      /Missing/,
+    );
     expect(() => new Parser().seek(-1).serialize({})).toThrow(/offset/);
     expect(() => new Parser().skip(1e12).serialize({})).toThrow(/maxLength/);
     expect(() =>
@@ -244,5 +270,44 @@ describe("Generated serializer", () => {
     expect(greedy.serialize({ s: "界" }, { maxLength: 3 })).toEqual(
       bytes(0xe7, 0x95, 0x8c),
     );
+  });
+
+  it("reads frozen non-enumerable fields without invoking unrelated getters", () => {
+    const input = Object.freeze(
+      Object.defineProperties(
+        {},
+        {
+          unused: {
+            enumerable: true,
+            get() {
+              throw new Error("unused");
+            },
+          },
+          items: { value: Object.freeze([3]) },
+          at: { value: 1 },
+        },
+      ),
+    );
+    const p = new Parser()
+      .array("items", { type: "uint8", length: 1 })
+      .saveOffset("at");
+    expect(p.serialize(input)).toEqual(bytes(3));
+    expect(Object.getOwnPropertyDescriptor(input, "items")?.value).toEqual([3]);
+  });
+
+  it("isolates derived fields on unboxed arrays and byte views", () => {
+    const p = new Parser()
+      .array("", { type: "uint8", length: 1 })
+      .saveOffset("end");
+    for (const list of [[9], Object.freeze([9])]) {
+      expect(p.serialize(list)).toEqual(bytes(9));
+      expect(Object.keys(list)).toEqual(["0"]);
+    }
+    const field = new Parser().buffer("", { length: 1 }).saveOffset("end");
+    for (const input of [bytes(5), Object.preventExtensions(bytes(5))]) {
+      expect(field.serialize(input)).toEqual(bytes(5));
+      expect(Object.keys(input)).toEqual(["0"]);
+    }
+    expect(field.serialize(field.parse(bytes(8)))).toEqual(bytes(8));
   });
 });
