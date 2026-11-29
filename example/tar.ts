@@ -1,7 +1,7 @@
 import { join } from "path";
 import { readFile } from "fs";
 
-import { Parser } from "../lib/binary_parser.ts";
+import { Parser } from "binary-parser-codec";
 
 function oct2int(s: string): number {
   return parseInt(s, 8);

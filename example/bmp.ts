@@ -1,7 +1,7 @@
 import { readFile } from "fs";
 import { join } from "path";
 
-import { Parser } from "../lib/binary_parser.ts";
+import { Parser } from "binary-parser-codec";
 
 // C structure BITMAPFILEHEADER
 // typedef struct tagBITMAPFILEHEADER {
