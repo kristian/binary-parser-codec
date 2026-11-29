@@ -1,3 +1,8 @@
+import { Serializer, serializerRuntime } from "./serializer.js";
+import type { SerializationContext } from "./writer.js";
+
+export type { SerializationContext } from "./writer.js";
+
 const IDENTIFIER = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/;
 
 function sanitizeReference(ref: string): string {
@@ -125,6 +130,7 @@ interface ParserOptions {
   lengthInBytes?: number | string | ((item: any) => number);
   type?: string | Parser;
   formatter?: (item: any) => any;
+  encoder?: (this: any, item: any, context: SerializationContext) => any;
   encoding?: string;
   decoder?: TextDecoder;
   readUntil?: "eof" | ((item: any, buffer: Buffer) => boolean);
@@ -368,6 +374,11 @@ export class Parser {
   next?: Parser;
   head?: Parser;
   compiled?: Function;
+  // Parsing-only schema nodes retain the upstream instance layout.
+  declare private compiledSerializer?: (
+    value: unknown,
+    limit: number,
+  ) => Uint8Array;
   endian: Endianness = "be";
   constructorFn?: Function;
   alias?: string;
@@ -733,7 +744,9 @@ export class Parser {
       throw new Error("assert option on seek is not allowed.");
     }
 
-    return this.setNextParser("seek", "", { length: relOffset });
+    const seekOptions: ParserOptions = { length: relOffset };
+    if (options.encoder !== undefined) seekOptions.encoder = options.encoder;
+    return this.setNextParser("seek", "", seekOptions);
   }
 
   string(varName: string, options: ParserOptions): this {
@@ -1123,6 +1136,32 @@ export class Parser {
     }
 
     return this.compiled!(buffer);
+  }
+
+  private serializerContext() {
+    const ctx = new Context("imports", this.useContextVariables);
+    ctx.code = new Serializer(PRIMITIVE_SIZES, sanitizeReference, (value) =>
+      ctx.addImport(value),
+    ).generate(this);
+    return ctx;
+  }
+
+  getSerializerCode(): string {
+    return this.serializerContext().code;
+  }
+
+  compileSerializer() {
+    const ctx = this.serializerContext();
+    this.compiledSerializer = new Function(
+      "imports",
+      "runtime",
+      `return function(value, limit) { ${ctx.code} };`,
+    )(ctx.imports, serializerRuntime);
+  }
+
+  serialize(value: unknown, { maxLength = 64 * 1024 * 1024 } = {}): Uint8Array {
+    if (!this.compiledSerializer) this.compileSerializer();
+    return this.compiledSerializer!(value, maxLength);
   }
 
   private setNextParser(

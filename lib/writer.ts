@@ -202,3 +202,54 @@ export class Writer implements SerializationContext {
     return bytes;
   }
 }
+
+export function scope(
+  value: unknown,
+  acceptsValue: boolean,
+  parent?: object | null,
+  root?: object,
+  index?: number,
+) {
+  if (acceptsValue) {
+    if (value === null || typeof value !== "object") return value;
+    // An unnamed field may replace the record with a collection. Keep its
+    // array/typed-array behavior and metadata while isolating later fields.
+    if (Array.isArray(value))
+      return Object.setPrototypeOf(value.slice(), value);
+    if (ArrayBuffer.isView(value)) {
+      const view =
+        value instanceof DataView
+          ? new DataView(value.buffer, value.byteOffset, value.byteLength)
+          : (value as Uint8Array).subarray();
+      return Object.setPrototypeOf(view, value);
+    }
+  }
+  if (value === null || typeof value !== "object")
+    throw new TypeError("Expected an object for a parser");
+  // Copy descriptors so constructing a callback scope doesn't invoke getters.
+  // Generated writes can replace frozen fields without touching the source.
+  const properties = Object.getOwnPropertyDescriptors(value);
+  for (const key of Reflect.ownKeys(properties)) {
+    const descriptor = Reflect.get(properties, key) as PropertyDescriptor;
+    descriptor.configurable = true;
+    if ("value" in descriptor) descriptor.writable = true;
+    else {
+      descriptor.get = descriptor.get?.bind(value);
+      delete descriptor.set;
+    }
+  }
+  if (parent !== undefined) {
+    properties.$parent = {
+      value: parent,
+      writable: true,
+      configurable: true,
+      enumerable: true,
+    };
+    properties.$root = { ...properties.$parent, value: root };
+    if (index !== undefined)
+      properties.$index = { ...properties.$parent, value: index };
+  }
+  const result = Object.create(Object.getPrototypeOf(value), properties);
+  if (parent !== undefined && root === undefined) result.$root = result;
+  return result;
+}
