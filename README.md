@@ -1,692 +1,225 @@
-# Binary-parser
+# binary-parser-codec
 
-[![test-nodejs](https://github.com/keichi/binary-parser/workflows/test-nodejs/badge.svg)](https://github.com/keichi/binary-parser/actions?query=workflow%3Atest-nodejs)
-[![npm](https://img.shields.io/npm/v/binary-parser)](https://www.npmjs.com/package/binary-parser)
-[![license](https://img.shields.io/github/license/keichi/binary-parser)](https://github.com/keichi/binary-parser/blob/master/LICENSE)
+[![Node.js CI](https://github.com/kristian/binary-parser-codec/actions/workflows/nodejs.yml/badge.svg)](https://github.com/kristian/binary-parser-codec/actions/workflows/nodejs.yml)
+[![npm](https://img.shields.io/npm/v/binary-parser-codec)](https://www.npmjs.com/package/binary-parser-codec)
+[![MIT license](https://img.shields.io/github/license/kristian/binary-parser-codec)](https://github.com/kristian/binary-parser-codec/blob/master/LICENSE)
 
-Binary-parser is a parser builder for JavaScript that enables you to write
-efficient binary parsers in a simple and declarative manner.
+binary-parser-codec is a fork of Keichi Takahashi's binary-parser. It keeps the
+declarative `Parser` API and extends its runtime code generation to serialization.
+One parser tree generates two independent JavaScript functions. `parse(bytes)`
+reads structured values, and `serialize(value)` writes binary data. You can use
+either direction on its own, or both when the schema preserves enough information.
 
-It supports all common data types required to analyze a structured binary
-data. Binary-parser dynamically generates and compiles the parser code
-on-the-fly, which runs as fast as a hand-written parser (which takes much more
-time and effort to write). Supported data types are:
-
-- [Integers](#uint8-16-24-32-48-64le-bename-options) (8, 16, 24, 32, 48 and 64 bit signed
-  and unsigned integers)
-- [Floating point numbers](#float-doublele-bename-options) (32 and 64 bit
-  floating point values)
-- [Bit fields](#bit1-32name-options) (bit fields with length from 1 to 32
-  bits)
-- [Strings](#stringname-options) (fixed-length, variable-length and zero
-  terminated strings with various encodings)
-- [Arrays](#arrayname-options) (fixed-length and variable-length arrays of
-  builtin or user-defined element types)
-- [Choices](#choicename-options) (supports integer keys)
-- [Pointers](#pointername-options)
-- User defined types (arbitrary combination of builtin types)
-
-Binary-parser was inspired by [BinData](https://github.com/dmendel/bindata)
-and [binary](https://github.com/substack/node-binary).
-
-## Quick Start
-
-1. Create an empty `Parser` object with `new Parser()` or `Parser.start()`.
-2. Chain methods to build your desired parser. (See [API](#api) for detailed
-   documentation of each method)
-3. Call `Parser.prototype.parse` with a `Buffer`/`Uint8Array` object passed as
-   its only argument.
-4. The parsed result will be returned as an object.
-   - If parsing failed, an exception will be thrown.
-
-```javascript
-// Module import
-import { Parser } from "binary-parser";
-
-// Alternatively, in CommonJS
-// const { Parser } = require("binary-parser");
-
-// Build an IP packet header Parser
-const ipHeader = new Parser()
-  .endianness("big")
-  .bit4("version")
-  .bit4("headerLength")
-  .uint8("tos")
-  .uint16("packetLength")
-  .uint16("id")
-  .bit3("offset")
-  .bit13("fragOffset")
-  .uint8("ttl")
-  .uint8("protocol")
-  .uint16("checksum")
-  .array("src", {
-    type: "uint8",
-    length: 4
-  })
-  .array("dst", {
-    type: "uint8",
-    length: 4
-  });
-
-// Prepare buffer to parse.
-const buf = Buffer.from("450002c5939900002c06ef98adc24f6c850186d1", "hex");
-
-// Parse buffer and show result
-console.log(ipHeader.parse(buf));
-```
+For parsing alone, use the original binary-parser. Its documentation is also the
+reference for building schemas in this fork. [Upstream README](https://github.com/keichi/binary-parser#readme) · [Parsing API for this baseline](https://github.com/keichi/binary-parser/blob/df8d78b54d9e73815221dc0408e93e5a0138ca44/README.md#api)
 
 ## Installation
 
-You can install `binary-parser` via npm:
-
-```bash
-npm install binary-parser
+```sh
+npm install binary-parser-codec
 ```
 
-The npm package is distributed as an ES module. CommonJS code can still load
-it with `require()` on Node.js 22.12 or later.
-It is tested on Node.js, Bun, Deno and web browsers. On Deno, import it as
-`npm:binary-parser`.
+The package ships an ES module and TypeScript declarations. On Node.js it
+requires version 22.12 or later. CommonJS callers can use
+`const { Parser } = require("binary-parser-codec")`. The library also runs in
+modern browsers with typed arrays, the Encoding API and runtime code generation
+enabled. Neither direction needs a runtime package dependency.
 
-## API
+The inherited parser declarations use Node's `Buffer` type. For strict
+TypeScript declaration checking, install `@types/node` as a development
+dependency and include `"node"` in `compilerOptions.types`. Browser callers
+can pass a `Uint8Array` at runtime.
 
-### new Parser()
-Create an empty parser object that parses nothing.
-
-### parse(buffer)
-Parse a `Buffer`/`Uint8Array` object `buffer` with this parser and return the
-resulting object. When `parse(buffer)` is called for the first time, the
-associated parser code is compiled on-the-fly and internally cached.
-
-### create(constructorFunction)
-Set the constructor function that should be called to create the object
-returned from the `parse` method. The constructor is also used when the
-parser is nested in another parser (e.g. via `nest`, `array` or `choice`).
-
-### [u]int{8, 16, 24, 32, 48, 64}{le, be}(name[, options])
-Parse bytes as an integer and store it in a variable named `name`. `name`
-should consist only of alphanumeric characters and start with an alphabet.
-Number of bits can be chosen from 8, 16, 24, 32, 48 and 64. Byte-ordering can
-be either `le` for little endian or `be` for big endian. With no prefix, it
-parses as a signed number, with `u` prefix as an unsigned number. The runtime
-type returned by the 8, 16, 24, 32, 48 bit methods is `number` while the type
-returned by the 64 bit is `bigint`.
+## Write, read and edit a record
 
 ```javascript
-const parser = new Parser()
-  // Signed 32-bit integer (little endian)
-  .int32le("a")
-  // Unsigned 8-bit integer
-  .uint8("b")
-  // Signed 16-bit integer (big endian)
-  .int16be("c")
-  // signed 64-bit integer (big endian)
-  .int64be("d")
+import assert from "node:assert/strict";
+import { Parser } from "binary-parser-codec";
+
+const samples = new Parser()
+  .uint8("count")
+  .array("values", { length: "count", type: "uint16be" });
+
+const wire = Uint8Array.of(2, 0, 10, 1, 44);
+assert.deepEqual(samples.serialize({ count: 2, values: [10, 300] }), wire);
+
+const record = samples.parse(wire);
+assert.deepEqual(samples.serialize(record), wire);
+
+record.values.push(7);
+record.count = record.values.length;
+assert.deepEqual(samples.serialize(record), Uint8Array.of(3, 0, 10, 1, 44, 0, 7));
 ```
 
-### bit\[1-32\](name[, options])
-Parse bytes as a bit field and store it in variable `name`. There are 32
-methods from `bit1` to `bit32` each corresponding to 1-bit-length to
-32-bits-length bit field.
+Here the count is part of the record. Serialization checks it against the array
+length. Changing the array alone would raise an error.
 
-Use `skipBits(length)` to advance the bit cursor without storing the skipped
-bits in the parsed result. This is useful when a format reserves or pads bits
-between fields. The `length` argument is the number of bits to skip and must
-be a positive integer not greater than 32 (the same limit as `bit1`–`bit32`).
+## Serialization API
 
-```javascript
-const parser = new Parser()
-  .bit6("header")
-  .skipBits(2) // skip reserved bits
-  .uint8("nextByte");
-```
+| Method | Behavior |
+| --- | --- |
+| `serialize(value, options?)` | Encodes the supplied value and returns a fresh `Uint8Array`. Accepts constructed objects, parsed objects and instances with the expected fields. For a schema that reads a single unnamed scalar, pass the scalar itself. |
+| `compileSerializer()` | Generates, compiles and caches the serializer on this parser. The first `serialize` call does this automatically. Call explicitly to compile again after changing the schema or a referenced type. |
+| `getSerializerCode()` | Returns the generated JavaScript body for inspection. It refers to imported callbacks and internal runtime helpers. |
 
-### {float, double}{le, be}(name[, options])
-Parse bytes as a floating-point value and stores it to a variable named
-`name`. Without the `le`/`be` suffix (`float` and `double`), the byte-ordering
-set by [`endianness()`](#endiannessendianness) is used.
+The parser has its own lazy compilation and cache. The upstream `compile()`,
+`getCode()` and `sizeOf()` methods retain their parsing behavior. Either direction
+can compile first.
 
-```javascript
-const parser = new Parser()
-  // 32-bit floating value (big endian)
-  .floatbe("a")
-  // 64-bit floating value (little endian)
-  .doublele("b");
-```
+`serialize(value, { maxLength })` bounds the output extent in bytes, including
+pointer targets and skips. The default is 64 MiB (67,108,864 bytes). Supply a
+nonnegative safe integer. Each wrapped substream has the same limit. Choose a
+limit appropriate to the records you expect.
 
-### string(name[, options])
-Parse bytes as a string. `name` should consist only of alpha numeric
-characters and start with an alphabet. `options` is an object which can have
-the following keys:
+### Field encoders
 
-- `encoding` - (Optional, defaults to `utf8`) Specify which encoding to use.
-  Accepts `"hex"`, `"binary"`, `"base64"` and `"base64url"` (case-insensitive,
-  same output as Node.js `Buffer#toString()`) and any label accepted by
-  [`TextDecoder`](https://developer.mozilla.org/en-US/docs/Web/API/TextDecoder/encoding)
-  (e.g. `"utf-8"`, `"utf-16le"`, `"shift_jis"`). Other values throw when the
-  parser is defined. Note that `TextDecoder` treats `"latin1"` and `"ascii"`
-  as `windows-1252`; use `"binary"` for Node.js `latin1` behavior.
-- `length ` - (Optional) Length of the string. Can be a number, string or a
-  function. Use number for statically sized arrays, string to reference
-  another variable and function to do some calculation.
-- `zeroTerminated` - (Optional, defaults to `false`) If true, then this parser
-  reads until it reaches zero.
-- `greedy` - (Optional, defaults to `false`) If true, then this parser reads
-  until it reaches the end of the buffer. Will consume zero-bytes.
-- `stripNull` - (Optional, must be used with `length`) If true, then strip
-  null characters from end of the string.
-
-### buffer(name[, options])
-Parse bytes as a buffer. Its type will be the same as the input to
-`parse(buffer)`. `name` should consist only of alpha numeric characters and
-start with an alphabet. `options` is an object which can have the following
-keys:
-
-- `clone` - (Optional, defaults to `false`) By default,
-  `buffer(name [,options])` returns a new buffer which references the same
-  memory as the parser input, but offset and cropped by a certain range. If
-  this option is true, input buffer will be cloned and a new buffer
-  referencing a new memory region is returned.
-- `length ` - (either `length` or `readUntil` is required) Length of the
-  buffer. Can be a number, string or a function. Use number for statically
-  sized buffers, string to reference another variable and function to do some
-  calculation.
-- `readUntil` - (either `length` or `readUntil` is required) If `"eof"`, then
-  this parser will read till it reaches the end of the `Buffer`/`Uint8Array`
-  object. If it is a function, this parser will read the buffer until the
-  function returns true.
-
-### array(name, options)
-Parse bytes as an array. `options` is an object which can have the following
-keys:
-
-- `type` - (Required) Type of the array element. Can be a string or a user
-  defined `Parser` object. If it's a string, you have to choose from
-  [u]int{8, 16, 24, 32, 48, 64}{le, be}, {float, double}{le, be}, or an alias
-  defined with `namely()`. Without the `le`/`be` suffix, the byte-ordering set
-  by [`endianness()`](#endiannessendianness) is used.
-- `length` - (either `length`, `lengthInBytes`, or `readUntil` is required)
-  Length of the array. Can be a number, string or a function. Use number for
-  statically sized arrays.
-- `lengthInBytes` - (either `length`, `lengthInBytes`, or `readUntil` is
-  required) Length of the array expressed in bytes. Can be a number, string or
-  a function. Use number for statically sized arrays.
-- `readUntil` - (either `length`, `lengthInBytes`, or `readUntil` is required)
-  If `"eof"`, then this parser reads until the end of the `Buffer`/`Uint8Array`
-  object. If function it reads until the function returns true.
-- `key` - If specified, the result is an object instead of an array. Each
-  element is stored under the value of its field named `key`, so `type` must
-  be a `Parser` object or an alias that has that field.
+A `formatter` converts the decoded field to its application representation. An
+`encoder(value, context)` converts the application value back to the input
+expected by that field's writer. For a selected field with a formatter, supply
+an encoder, even if the conversion is an identity (`encoder: value => value`).
+An encoder also works on its own. It runs only during serialization.
 
 ```javascript
-const parser = new Parser()
-  // Statically sized array
-  .array("data", {
-    type: "int32",
-    length: 8
-  })
+import assert from "node:assert/strict";
+import { Parser } from "binary-parser-codec";
 
-  // Dynamically sized array (references another variable)
-  .uint8("dataLength")
-  .array("data2", {
-    type: "int32",
-    length: "dataLength"
-  })
-
-  // Dynamically sized array (with some calculation)
-  .array("data3", {
-    type: "int32",
-    length: function() {
-      return this.dataLength - 1;
-    } // other fields are available through `this`
-  })
-
-  // Statically sized array
-  .array("data4", {
-    type: "int32",
-    lengthInBytes: 16
-  })
-
-  // Dynamically sized array (references another variable)
-  .uint8("dataLengthInBytes")
-  .array("data5", {
-    type: "int32",
-    lengthInBytes: "dataLengthInBytes"
-  })
-
-  // Dynamically sized array (with some calculation)
-  .array("data6", {
-    type: "int32",
-    lengthInBytes: function() {
-      return this.dataLengthInBytes - 4;
-    } // other fields are available through `this`
-  })
-
-  // Dynamically sized array (with stop-check on parsed item)
-  .array("data7", {
-    type: "int32",
-    readUntil: function(item, buffer) {
-      return item === 42;
-    } // stop when specific item is parsed. buffer can be used to perform a read-ahead.
-  })
-
-  // Use user defined parser object
-  .array("data8", {
-    type: userDefinedParser,
-    length: "dataLength"
-  })
-
-  // Store elements in an object keyed by their "id" field
-  // e.g. { 1: { id: 1, value: 10 }, 2: { id: 2, value: 20 } }
-  .array("data9", {
-    type: new Parser().uint8("id").uint8("value"),
-    length: 2,
-    key: "id"
-  });
-```
-
-### choice([name,] options)
-Choose one parser from multiple parsers according to a field value and store
-its parsed result to key `name`. If `name` is null or omitted, the result of
-the chosen parser is directly embedded into the current object. `options` is
-an object which can have the following keys:
-
-- `tag` - (Required) The value used to determine which parser to use from the
-  `choices`. Can be a string pointing to another field or a function.
-- `choices` - (Required) An object which key is an integer and value is the
-  parser which is executed when `tag` equals the key value.
-- `defaultChoice` - (Optional) In case if the tag value doesn't match any of
-  `choices`, this parser is used.
-
-```javascript
-const parser1 = ...;
-const parser2 = ...;
-const parser3 = ...;
-
-const parser = new Parser().uint8("tagValue").choice("data", {
-  tag: "tagValue",
-  choices: {
-    1: parser1, // if tagValue == 1, execute parser1
-    4: parser2, // if tagValue == 4, execute parser2
-    5: parser3 // if tagValue == 5, execute parser3
-  }
-});
-```
-
-Combining `choice` with `array` is an idiom to parse
-[TLV](http://en.wikipedia.org/wiki/Type-length-value)-based binary formats.
-
-### nest([name,] options)
-Execute an inner parser and store its result to key `name`. If `name` is null
-or omitted, the result of the inner parser is directly embedded into the
-current object. `options` is an object which can have the following keys:
-
-- `type` - (Required) A `Parser` object.
-
-### pointer(name [,options])
-Jump to `offset`, execute parser for `type` and rewind to previous offset.
-Useful for parsing binary formats such as ELF where the offset of a field is
-pointed by another field.
-
-- `type` - (Required) Can be a string `[u]int{8, 16, 32, 64}{le, be}`
-   or a user defined `Parser` object. Without the `le`/`be` suffix, the
-   byte-ordering set by [`endianness()`](#endiannessendianness) is used.
-- `offset` - (Required) Indicates absolute offset from the beginning of the
-  input buffer. Can be a number, string or a function.
-
-### saveOffset(name [,options])
-Save the current buffer offset as key `name`. This function is only useful
-when called after another function which would advance the internal buffer
-offset.
-
-```javascript
-const parser = new Parser()
-  // this call advances the buffer offset by
-  // a variable (i.e. unknown to us) number of bytes
-  .string("name", {
-    zeroTerminated: true
-  })
-  // this variable points to an absolute position
-  // in the buffer
-  .uint32("seekOffset")
-  // now, save the "current" offset in the stream
-  // as the variable "currentOffset"
-  .saveOffset("currentOffset")
-  // finally, use the saved offset to figure out
-  // how many bytes we need to skip
-  .seek(function() {
-    return this.seekOffset - this.currentOffset;
-  })
-  ... // the parser would continue here
-```
-
-### seek(relOffset)
-Move the buffer offset for `relOffset` bytes from the current position. Use a
-negative `relOffset` value to rewind the offset. This method was previously
-named `skip(length)`.
-
-### endianness(endianness)
-Define what endianness to use in this parser. `endianness` can be either
-`"little"` or `"big"`. The default endianness of `Parser` is set to big-endian.
-
-```javascript
-const parser = new Parser()
-  .endianness("little")
-  // You can specify endianness explicitly
-  .uint16be("a")
-  .uint32le("a")
-  // Or you can omit endianness (in this case, little-endian is used)
-  .uint16("b")
-  .int32("c");
-```
-
-This setting also affects the bit extraction order of
-[bit field](#bit1-32name-options) methods (`bit1` to `bit32`). In big-endian
-mode, bit fields are extracted from MSB  to LSB.
-In little-endian mode, bit fields are extracted from LSB to MSB.
-If you need big-endian bit ordering while using little-endian
-byte ordering, you can parse bit fields in a separate `Parser` with
-`.endianness("big")` and embed it using `.nest()`.
-
-### namely(alias)
-Set an alias to this parser, so that it can be referred to by name in methods
-like `.array`, `.nest` and `.choice`, without the requirement to have an
-instance of this parser.
-
-Especially, the parser may reference itself:
-
-```javascript
-const stop = new Parser();
-
-const parser = new Parser()
-  .namely("self") // use 'self' to refer to the parser itself
-  .uint8("type")
-  .choice("data", {
-    tag: "type",
-    choices: {
-      0: stop,
-      1: "self",
-      2: Parser.start()
-        .nest("left", { type: "self" })
-        .nest("right", { type: "self" }),
-      3: Parser.start()
-        .nest("one", { type: "self" })
-        .nest("two", { type: "self" })
-        .nest("three", { type: "self" })
-    }
-  });
-
-//        2
-//       / \
-//      3   1
-//    / | \  \
-//   1  0  2  0
-//  /     / \
-// 0     1   0
-//      /
-//     0
-
-const buffer = Buffer.from([
-  2,
-  /* left -> */ 3,
-    /* one   -> */ 1, /* -> */ 0,
-    /* two   -> */ 0,
-    /* three -> */ 2,
-      /* left  -> */ 1, /* -> */ 0,
-      /* right -> */ 0,
-  /* right -> */ 1, /* -> */ 0
-]);
-
-parser.parse(buffer);
-```
-
-For most of the cases there is almost no difference to the instance-way of
-referencing, but this method provides the way to parse recursive trees, where
-each node could reference the node of the same type from the inside.
-
-Also, when you reference a parser using its instance twice, the generated code
-will contain two similar parts of the code included, while with the named
-approach, it will include a function with a name, and will just call this
-function for every case of usage.
-
-**Note**: This style could lead to circular references and infinite recursion,
-to avoid this, ensure that every possible path has its end. Also, this
-recursion is not tail-optimized, so could lead to memory leaks when it goes
-too deep.
-
-An example of referencing other parsers:
-
-```javascript
-// the line below registers the name "self", so we will be able to use it in
-// `twoCells` as a reference
-const parser = Parser.start().namely("self");
-
-const stop = Parser.start().namely("stop");
-
-const twoCells = Parser.start()
-  .namely("twoCells")
-  .nest("left", { type: "self" })
-  .nest("right", { type: "stop" });
-
-parser.uint8("type").choice("data", {
-  tag: "type",
-  choices: {
-    0: "stop",
-    1: "self",
-    2: "twoCells"
-  }
+const gauge = new Parser().uint8("value", {
+  formatter: byte => byte * 10,
+  encoder: value => value / 10
 });
 
-const buffer = Buffer.from([2, /* left */ 1, 1, 0, /* right */ 0]);
-
-parser.parse(buffer);
+assert.deepEqual(gauge.parse(Uint8Array.of(5)), { value: 50 });
+assert.deepEqual(gauge.serialize({ value: 50 }), Uint8Array.of(5));
+assert.throws(() => gauge.serialize({ value: 55 })); // 5.5 cannot fit an integer field
 ```
 
-### wrapped([name,] options)
-Read data, then wrap it by transforming it by a function for further parsing.
-It works similarly to a buffer where it reads a block of data. But instead of
-returning the buffer it will pass the buffer on to a parser for further processing.
+For an array field, the encoder receives the entire collection. An encoder on a
+nested field runs in that field's containing record. A flattened field receives
+the surrounding value, so its encoder can reconstruct the fields that its
+formatter combined.
 
-The result will be stored in the key `name`. If `name` is an empty string or
-`null`, or if it is omitted, the parsed result is directly embedded into the
-current object.
+### Callback context
 
-- `wrapper` - (Required) A function taking a buffer and returning a buffer
-  (`(x: Buffer | Uint8Array ) => Buffer | Uint8Array`) transforming the buffer
-  into a buffer expected by `type`.
-- `type` - (Required) A `Parser` object to parse the buffer returned by `wrapper`.
-- `length ` - (either `length` or `readUntil` is required) Length of the
-  buffer. Can be a number, string or a function. Use a number for statically
-  sized buffers, a string to reference another variable and a function to do some
-  calculation.
-- `readUntil` - (either `length` or `readUntil` is required) If `"eof"`, then
-  this parser will read till it reaches the end of the `Buffer`/`Uint8Array`
-  object. If it is a function, this parser will read the buffer until the
-  function returns `true`.
+Use a regular function or method when a callback reads `this`. For encoders and
+unwrappers, `this` is the enclosing serialization record. The record starts with
+the application values supplied to `serialize`. Dynamic lengths, offsets and
+choice tags may be field references or functions as in upstream. Use read-only,
+deterministic predicates and account for the different inputs available when
+reading and writing. In particular, a callback that discovers a boundary by
+examining which fields have been parsed can see additional fields when writing.
+
+Later fields can reference an encoder-derived count or tag. If the field
+also has a formatter, later fields see its application value, as they do
+during parsing. A flattened encoder can return a separate record for the
+inner fields. Derived values on that record are local to the inner write.
+
+The writer uses working records for bookkeeping. They retain the input
+prototype, but JavaScript private fields belong to the original instance.
+If a prototype getter or method relies on those fields, read it on the
+original instance and pass its result in a plain record.
+
+With `useContextVars()`, nested records can access `$parent` and `$root` in the
+scopes provided by the parser. An item in a counted array also has a zero-based
+`$index`. Wrapped substreams start their own cursor at zero.
+
+As in the reader, dynamic length, offset and tag functions receive the local
+function's record as their argument and the enclosing record as `this`.
+An aliased schema has its own function record. An assertion receives the
+decoded field value and uses the function record as `this`.
+
+The writer checks `readUntil` predicates once the remaining bytes are
+available. For an array, the predicate sees the entries through the current
+element and the bytes following it. Checks preserve the active parent chain
+and collection prefixes. Predicates that depend on external mutable state or
+object identity across calls can produce different results in each direction.
+
+The second argument of an encoder or unwrapper has the exported TypeScript type
+`SerializationContext`. Its `offset` is the current write position. Its
+`slice(start, end = offset)` returns a copy of the bytes in the half-open range
+`[start, end)`. The requested range must already be covered. For example, an
+encoder can compute a checksum from earlier fields. See the [executable checksum example](https://github.com/kristian/binary-parser-codec/blob/master/example/serialize.js).
+
+The writer collects the values for a packed bit group before writing its
+bytes. Encoders within that group see the cursor at the start of the group.
+
+### Wrapped fields
+
+For `wrapped`, supply an `unwrapper(bytes, context)` alongside the upstream
+`wrapper`. Parsing uses `wrapper` to turn the outer bytes into an inner stream.
+Serialization writes the inner schema (a parser or its alias) into a separate
+buffer, then calls `unwrapper` with those bytes and the outer cursor. Return
+a `Uint8Array` containing the outer representation. Its length or `readUntil`
+boundary must agree with the field definition.
 
 ```javascript
-import zlib from "node:zlib";
-// A parser to run on the data returned by the wrapper
-const textParser = Parser.start()
-  .string("text", {
-    zeroTerminated: true,
-  });
+import assert from "node:assert/strict";
+import { Parser } from "binary-parser-codec";
 
-const mainParser = Parser.start()
-  // Read length of the data to wrap
-  .uint32le("length")
-  // Read wrapped data
-  .wrapped("wrappedData", {
-    // Indicate how much data to read, like buffer()
-    length: "length",
-    // Define function to pre-process the data buffer
-    wrapper: function (buffer) {
-      // E.g. decompress data and return it for further parsing
-      return zlib.inflateRawSync(buffer);
-    },
-    // The parser to run on the decompressed data
-    type: textParser,
-  });
+const reverseBytes = bytes => Uint8Array.from(bytes).reverse();
+const frame = new Parser().wrapped("payload", {
+  length: 2,
+  type: new Parser().uint16be("id"),
+  wrapper: reverseBytes,
+  unwrapper: reverseBytes
+});
 
-mainParser.parse(buffer);
+const value = { payload: { id: 0x1234 } };
+assert.deepEqual(frame.serialize(value), Uint8Array.of(0x34, 0x12));
+assert.deepEqual(frame.parse(Uint8Array.of(0x34, 0x12)), value);
 ```
 
-### sizeOf()
-Returns how many bytes this parser consumes. If the size of the parser cannot
-be statically determined, a `NaN` is returned.
+## Writing each kind of field
 
-### compile()
-Compile this parser on-the-fly and cache its result. Usually, there is no need
-to call this method directly, since it's called when `parse(buffer)` is
-executed for the first time.
+| Schema construct | What the writer expects |
+| --- | --- |
+| Integers, floats and endianness | Signed and unsigned 8-, 16-, 24-, 32- and 48-bit fields require integer numbers in range. 64-bit integer fields require a `bigint` in range. Float and double fields take numbers and use IEEE 754 rounding. A finite number that overflows float32 raises an error. Fields follow the schema's byte order. |
+| `bit1` through `bit32`, `skipBits` | Supply unsigned values that fit the field width. Adjacent fields follow upstream packing. Unused alignment bits default to zero. To preserve them, include an overlapping raw field. For explicitly skipped bits, supply a numeric encoder or cover them with another field. A trailing empty nest can leave an unfinished bit group in the upstream reader. The writer rejects such a group. |
+| `string` | Lengths count bytes. The writer handles UTF-8, UTF-16LE/BE, binary, hex, standard padded base64 and unpadded base64url. For other `TextDecoder` encodings it supports characters with reversible single-byte mappings. A string field can also accept exact encoded bytes, including from an encoder. |
+| String boundaries | A fixed length must match the encoded length. Fixed-length `stripNull` also permits zero padding that decodes to removable NUL characters, including complete UTF-16 code units. Hex and base64 representations must describe the full field. A zero-terminated string cannot contain a zero byte in its encoded content. It takes a terminator unless it already fills its declared bound. A greedy string extends to the end of its stream. |
+| `buffer`, `clone` | Supply a `Uint8Array` or Node.js `Buffer`. Fixed or dynamic byte lengths must match. `clone` controls parsing. The serializer copies the supplied bytes into the output. |
+| `array`, `lengthInBytes` | Supply ordered entries. Element counts and byte extents must match the declared boundary. Each element of a byte-bounded or EOF array must advance the cursor. |
+| Keyed arrays | An object can represent entries when each property agrees with its entry's key and the wire order survives. For multiple entries with integer-index keys, supply an ordered array. Likewise, retain ordered entries separately if parsing would overwrite duplicate keys. An array encoder can return these entries. |
+| `readUntil` | The writer checks the predicate against the finished bytes. A buffer excludes the byte that satisfies its predicate. Model that byte in a following field if present. A predicate array includes its terminating element. An EOF array consumes the remainder. An EOF buffer describes the remainder and leaves the cursor at its original position. |
+| `nest`, `choice`, `defaultChoice`, `namely`, `create` | Supply the fields for the selected type. The tag chooses the branch, including the default when specified. Named fields use child values and flattened fields share the surrounding record. Aliases support recursive structures with a terminating branch. Constructor instances can supply field values. |
+| `pointer`, `saveOffset` | A pointer writes at an absolute offset and restores the cursor. Overlapping writes must agree on every modeled bit. A saved offset can be omitted. The serializer computes it for later fields and checks an explicitly supplied value. |
+| `seek`, `skip` | Forward movement leaves a gap. Cover its bytes with other fields or supply them explicitly, e.g. `.skip(2, { encoder: () => Uint8Array.of(0, 0) })`. A backward seek may revisit bytes already written. The cursor must stay within the output bound. |
+| `assert` | Field assertions check the value in the field's decoded representation before formatting. For example, a numeric field with an encoder validates the resulting number, and a string assertion sees decoded text. |
 
-### getCode()
-Dynamically generates the code for this parser and returns it as a string.
-Useful for debugging the generated code.
+Invalid inputs throw synchronously, including missing inverses, out-of-range
+values, missing choice branches, inconsistent boundaries, uncovered gaps and
+conflicting writes. A successful call returns the whole output.
 
-### Common options
-These options can be used in all parsers.
+### Limits of round trips
 
-- `formatter` - Function that transforms the parsed value into a more desired
-  form.
-    ```javascript
-    const parser = new Parser().array("ipv4", {
-      type: "uint8",
-      length: 4,
-      formatter: function(arr) {
-        return arr.join(".");
-      }
-    });
-    ```
+A byte-exact round trip requires the schema and application data to identify
+every significant bit. Parsing can discard bytes after the final field, original
+text encodings, floating-point NaN payloads, duplicate keyed entries or an
+earlier value overwritten by a field of the same name. A formatter can likewise
+map several wire values to one application value. To recover a particular
+representation, model the relevant bytes in the schema or supply the missing
+information through an encoder or unwrapper. Serialization always encodes the
+current input.
 
-- `assert` - Do assertion on the parsed result (useful for checking magic
-  numbers and so on). If `assert` is a `string` or `number`, the actual parsed
-  result will be compared with it with `===` (strict equality check), and an
-  exception is thrown if they mismatch. On the other hand, if `assert` is a
-  function, that function is executed with one argument (the parsed result)
-  and if it returns false, an exception is thrown.
+## Upstream, contributions and versions
 
-    ```javascript
-    // simple magic number validation
-    const ClassFile = Parser.start()
-      .endianness("big")
-      .uint32("magic", { assert: 0xcafebabe });
+Keichi Takahashi's binary-parser is the home of the parser API and its
+maintenance. Questions, issues, fixes and pull requests about the original
+parser generally belong upstream. We intend to contribute generally applicable
+parsing improvements there and regularly incorporate upstream changes by
+rebasing or merging. [Upstream repository](https://github.com/keichi/binary-parser) · [Upstream issues](https://github.com/keichi/binary-parser/issues)
 
-    // Doing more complex assertion with a predicate function
-    const parser = new Parser()
-      .int16le("a")
-      .int16le("b")
-      .int16le("c", {
-        assert: function(x) {
-          return this.a + this.b === x;
-        }
-      });
-    ```
+Use the fork's issue tracker and pull requests for serialization, interactions
+between the reader and writer, and parsing regressions introduced by this fork.
+[Codec repository](https://github.com/kristian/binary-parser-codec) · [Codec issues](https://github.com/kristian/binary-parser-codec/issues)
 
-### Context variables
-You can use some special fields while parsing to traverse your structure.
-These context variables will be removed after the parsing process.
-Note that this feature is turned off by default for performance reasons, and
-you need to call `.useContextVars()` at the top level `Parser` to enable it.
-Otherwise, the context variables will not be present.
+binary-parser-codec uses independent semantic versioning starting at 1.0.0.
+Version increments reflect the effect of changes on this package's public API,
+including changes incorporated from upstream. The initial baseline is
+binary-parser 3.0.0 at `df8d78b`, which includes changes after the upstream
+3.0.0 release tag. The `parserVersion` field in `package.json` records the
+underlying upstream version. [Baseline source](https://github.com/keichi/binary-parser/tree/df8d78b54d9e73815221dc0408e93e5a0138ca44)
 
-- `$parent` - This field references the parent structure. This variable will be
-  `null` while parsing the root structure.
+## License
 
-  ```javascript
-  var parser = new Parser()
-    .useContextVars()
-    .nest("header", {
-      type: new Parser().uint32("length"),
-    })
-    .array("data", {
-      type: "int32",
-      length: function() {
-        return this.$parent.header.length;
-      }
-    });
-  ```
-
-- `$root` - This field references the root structure.
-
-  ```javascript
-  const parser = new Parser()
-    .useContextVars()
-    .nest("header", {
-      type: new Parser().uint32("length"),
-    })
-    .nest("data", {
-      type: new Parser()
-        .uint32("value")
-        .array("data", {
-          type: "int32",
-          length: function() {
-            return this.$root.header.length;
-          }
-        }),
-    });
-  ```
-
-- `$index` - This field references the actual index in array parsing. This
-  variable will be available only when using the `length` mode for arrays.
-
-  ```javascript
-  const parser = new Parser()
-    .useContextVars()
-    .nest("header", {
-      type: new Parser().uint32("length"),
-    })
-    .nest("data", {
-      type: new Parser()
-        .uint32("value")
-        .array("data", {
-          type: new Parser().nest({
-            type: new Parser().uint8("_tmp"),
-            formatter: function(item) {
-              return this.$index % 2 === 0 ? item._tmp : String.fromCharCode(item._tmp);
-            }
-          }),
-          length: "$root.header.length"
-        }),
-    });
-  ```
-
-## Examples
-
-See `example/` for real-world examples.
-
-## Benchmarks
-
-A benchmark script to compare the parsing performance with binparse, structron
-and destruct.js is available under `benchmark/`.
-
-## Contributing
-
-Please report issues to the
-[issue tracker](https://github.com/keichi/binary-parser/issues) if you have
-any difficulties using this module, found a bug, or would like to request a
-new feature. Pull requests are welcome.
-
-To contribute code, first clone this repo, then install the dependencies:
-
-```bash
-git clone https://github.com/keichi/binary-parser.git
-cd binary-parser
-npm install
-```
-
-If you added a feature or fixed a bug, update the test suite under `test/` and
-then run it like this:
-
-```bash
-npm run test
-```
-
-Also make sure the code is formatted and passes the linter:
-
-```bash
-npm run format:fix
-npm run lint
-```
-
-Make sure all the tests pass before submitting a pull request.
+MIT. The upstream copyright notice credits Keichi Takahashi and is preserved in
+the [license](https://github.com/kristian/binary-parser-codec/blob/master/LICENSE).
