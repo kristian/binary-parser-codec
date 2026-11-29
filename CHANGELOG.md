@@ -1,5 +1,10 @@
 # Release notes
 
+## 1.0.1
+
+Correct the Git author and committer email on the fork's nine development
+commits so GitHub links them to the maintainer's account.
+
 ## 1.0.0
 
 The initial release adds binary serialization to Keichi Takahashi's declarative

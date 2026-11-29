@@ -1,6 +1,6 @@
 {
   "name": "binary-parser-codec",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "parserVersion": "3.0.0",
   "description": "Declarative binary parsing and serialization from a shared binary-parser schema",
   "type": "module",
